@@ -5,12 +5,12 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-20.04
     steps:
       - name: Setup Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git ccache automake flex lzop bison gperf build-essential zip curl zlib1g-dev libncurses5-dev libssl-dev libxml2-utils bc libelf-dev
+          sudo apt-get install -y git ccache automake flex lzop bison gperf build-essential zip curl zlib1g-dev libncurses5-dev libssl-dev libxml2-utils bc libelf-dev gcc-multilib libssl-dev
 
       - name: Clone Toolchain & AnyKernel3
         run: |
@@ -18,7 +18,7 @@ jobs:
           git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 gcc32
           git clone https://github.com/osm0sis/AnyKernel3.git AK3
 
-      - name: Clone Mi 8 Android 10 Kernel Source
+      - name: Clone Mi 8 Kernel Source & Setup KSU-Next
         run: |
           git clone --depth=1 https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git -b dipper-q-oss kernel
           cd kernel
@@ -29,8 +29,9 @@ jobs:
           cd kernel
           export ARCH=arm64
           export SUBARCH=arm64
-          export CROSS_COMPILE=$(pwd)/../gcc64/bin/aarch64-linux-android-
-          export CROSS_COMPILE_ARM32=$(pwd)/../gcc32/bin/arm-linux-androideabi-
+          export PATH=$(pwd)/../gcc64/bin:$(pwd)/../gcc32/bin:$PATH
+          export CROSS_COMPILE=aarch64-linux-android-
+          export CROSS_COMPILE_ARM32=arm-linux-androideabi-
 
           # Inject konfigurasi KernelSU-Next
           echo "CONFIG_KSU=y" >> arch/arm64/configs/dipper_user_defconfig
@@ -38,14 +39,15 @@ jobs:
           echo "CONFIG_HAVE_KPROBES=y" >> arch/arm64/configs/dipper_user_defconfig
           echo "CONFIG_KPROBE_EVENTS=y" >> arch/arm64/configs/dipper_user_defconfig
 
-          make O=out dipper_user_defconfig
-          make O=out -j$(nproc --all)
+          make dipper_user_defconfig
+          make -j$(nproc --all)
 
       - name: Package AnyKernel3
         run: |
-          cp kernel/out/arch/arm64/boot/Image.gz-dtb AK3/Image.gz-dtb || cp kernel/out/arch/arm64/boot/Image.gz AK3/Image.gz
+          find kernel/arch/arm64/boot/ -name "Image.gz-dtb" -exec cp {} AK3/Image.gz-dtb \; || find kernel/arch/arm64/boot/ -name "Image.gz" -exec cp {} AK3/Image.gz \;
           cd AK3
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel.sh
+          sed -i 's/is_slot_device=0/is_slot_device=0/g' anykernel.sh
           zip -r9 ../Dipper-MIUI12-KernelSU-Next.zip * -x .git README.md
 
       - name: Upload Artifact
